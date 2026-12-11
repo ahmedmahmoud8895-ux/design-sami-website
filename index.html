@@ -82,7 +82,7 @@ async function loadMaterialPhoto(img,credit,name,group,key,refresh=false){
   const data=await response.json();
   const pages=Object.values(data.query?.pages||{}).filter(p=>p.imageinfo?.[0]?.thumburl);
   if(!pages.length)throw new Error('no-results');
-  const words=query.toLowerCase().split(/\\s+/).filter(w=>w.length>3);
+  const words=query.toLowerCase().split(/\s+/).filter(w=>w.length>3);
   const ranked=pages.map(p=>{const title=(p.title||'').toLowerCase();return {p,score:words.reduce((s,w)=>s+(title.includes(w)?2:0),0)}}).sort((a,b)=>b.score-a.score);
   const best=ranked.slice(0,Math.min(4,ranked.length));
   const page=best[Math.floor(Math.random()*best.length)].p,info=page.imageinfo[0],meta=info.extmetadata||{};
