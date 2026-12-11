@@ -88,7 +88,7 @@ async function loadMaterialPhoto(img,credit,name,group,refresh=false){
   function creditElSafe(value){credit.innerHTML=value}
  }catch(e){credit.innerHTML='تعذر جلب صورة مناسبة الآن · <a href="https://commons.wikimedia.org/wiki/Special:MediaSearch?type=image&search='+encodeURIComponent(query)+'" target="_blank" rel="noopener">ابحث في مكتبة الصور</a>'}
 }
-function imgFallback(){return ''}\nfunction renderMaterials(){
+function renderMaterials(){
  const root=$('materialGroups'),chosen=Object.keys(selected).filter(k=>selected[k]).length;root.innerHTML='';
  const tools=document.createElement('div');tools.className='material-tools';
  tools.innerHTML='<input class="material-search" id="materialSearch" type="search" placeholder="ابحث عن خامة… مثال: رخام، WPC، خشب"><div class="category-tabs" id="categoryTabs"></div><div class="material-meta"><span>اختار خامة أو أكثر من كل قسم</span><span class="material-count" id="materialCount">'+chosen+' خامة مختارة</span></div><div class="live-photo-tools"><span class="live-state">صور مرجعية من Wikimedia Commons · احفظ الصورة المناسبة على هذا الجهاز</span><button class="live-refresh" id="refreshMaterialPhotos">↻ البحث عن صور جديدة</button></div>';root.append(tools);
