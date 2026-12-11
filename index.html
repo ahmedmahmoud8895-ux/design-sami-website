@@ -69,24 +69,34 @@ const photoTerms={
  'رخام':'marble stone slab texture','بورسلين':'porcelain tile sample','سيراميك':'ceramic tile sample','باركيه':'wood parquet flooring sample','HDF':'HDF laminate flooring sample','SPC':'SPC vinyl flooring plank sample','WPC':'WPC wall panel material sample','MDF':'MDF wood board sample','HPL':'HPL laminate sheet sample','PVC':'PVC marble sheet panel sample','UV':'UV marble sheet panel sample','خشب':'natural wood grain timber sample','دهان':'interior paint color swatches','ميكروسمنت':'microcement finish sample','حجر':'decorative stone cladding sample','جبس':'gypsum board ceiling detail','ورق حائط':'wallpaper texture sample','زجاج':'decorative glass material sample','معدن':'brushed metal finish sample','قماش':'upholstery fabric swatch'
 };
 function materialSearchTerm(name,group){const key=Object.keys(photoTerms).find(k=>name.toLowerCase().includes(k.toLowerCase())||group.toLowerCase().includes(k.toLowerCase()));return (photoTerms[key]||name+' '+group+' material sample')+' interior finish texture';}
-async function loadMaterialPhoto(img,credit,name,group,refresh=false){
- const query=materialSearchTerm(name,group),cacheKey=query+'|'+(refresh?materialPhotoRefresh:0);
- if(!refresh&&materialPhotoCache.has(query)){const p=materialPhotoCache.get(query);img.src=p.src;credit.innerHTML=p.credit;return}
- credit.textContent='جاري البحث عن صورة للخامة…';
+async function loadMaterialPhoto(img,credit,name,group,key,refresh=false){
+ const approved=getApprovedPhotos()[key];
+ if(approved&&!refresh){img.src=approved.src;img.dataset.sourceURL=approved.sourceURL||'';credit.innerHTML=(approved.credit||'مصدر الصورة')+' · صورة محفوظة على هذا الجهاز';return}
+ const query=materialSearchTerm(name,group);
+ if(!refresh&&materialPhotoCache.has(query)){const p=materialPhotoCache.get(query);img.src=p.src;img.dataset.sourceURL=p.sourceURL;credit.innerHTML=p.credit;return}
+ credit.textContent='جاري البحث عن عينة خامة…';
  try{
-  const offset=refresh?(++materialPhotoRefresh%4)*5:0;
-  const url='https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch='+encodeURIComponent('filetype:bitmap '+query)+'&gsrnamespace=6&gsrlimit=8&gsroffset='+offset+'&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=640&format=json&origin=*';
-  const response=await fetch(url);if(!response.ok)throw new Error('network');const data=await response.json();
+  const offset=refresh?(++materialPhotoRefresh%4)*8:0;
+  const url='https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch='+encodeURIComponent('filetype:bitmap '+query)+'&gsrnamespace=6&gsrlimit=12&gsroffset='+offset+'&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=800&format=json&origin=*';
+  const response=await fetch(url);if(!response.ok)throw new Error('network');
+  const data=await response.json();
   const pages=Object.values(data.query?.pages||{}).filter(p=>p.imageinfo?.[0]?.thumburl);
   if(!pages.length)throw new Error('no-results');
-  const page=pages[Math.floor(Math.random()*pages.length)],info=page.imageinfo[0],meta=info.extmetadata||{};
-  const author=(meta.Artist?.value||'Wikimedia Commons').replace(/<[^>]*>/g,'').slice(0,90);
-  const license=(meta.LicenseShortName?.value||'راجع الترخيص في صفحة الملف').replace(/<[^>]*>/g,'');
-  const credit='<a href="'+page.title.replace('File:','https://commons.wikimedia.org/wiki/File:').replace(/ /g,'_')+'" target="_blank" rel="noopener">المصدر: Wikimedia Commons</a> · '+author+' · '+license;
-  img.src=info.thumburl;img.alt=name+' — صورة من Wikimedia Commons';img.dataset.sourceURL=page.title.replace('File:','https://commons.wikimedia.org/wiki/File:').replace(/ /g,'_');creditElSafe(credit);
-  materialPhotoCache.set(query,{src:info.thumburl,credit});
-  function creditElSafe(value){credit.innerHTML=value}
- }catch(e){credit.innerHTML='تعذر جلب صورة مناسبة الآن · <a href="https://commons.wikimedia.org/wiki/Special:MediaSearch?type=image&search='+encodeURIComponent(query)+'" target="_blank" rel="noopener">ابحث في مكتبة الصور</a>'}
+  const words=query.toLowerCase().split(/\\s+/).filter(w=>w.length>3);
+  const ranked=pages.map(p=>{const title=(p.title||'').toLowerCase();return {p,score:words.reduce((s,w)=>s+(title.includes(w)?2:0),0)}}).sort((a,b)=>b.score-a.score);
+  const best=ranked.slice(0,Math.min(4,ranked.length));
+  const page=best[Math.floor(Math.random()*best.length)].p,info=page.imageinfo[0],meta=info.extmetadata||{};
+  const strip=value=>(value||'').replace(/<[^>]*>/g,'').replace(/&amp;/g,'&').slice(0,100);
+  const author=strip(meta.Artist?.value)||'Wikimedia Commons';
+  const license=strip(meta.LicenseShortName?.value)||'راجع صفحة الملف لمعرفة الترخيص';
+  const sourceURL='https://commons.wikimedia.org/wiki/'+encodeURIComponent(page.title).replace(/%3A/g,':').replace(/%20/g,'_');
+  const creditHTML='<a href="'+sourceURL+'" target="_blank" rel="noopener">المصدر: Wikimedia Commons</a> · '+author+' · '+license;
+  img.src=info.thumburl;img.alt='عينة '+name+' من Wikimedia Commons';img.dataset.sourceURL=sourceURL;
+  credit.innerHTML=creditHTML;
+  materialPhotoCache.set(query,{src:info.thumburl,sourceURL,credit:creditHTML});
+ }catch(e){
+  credit.innerHTML='لم نعثر على صورة مناسبة الآن · <a href="https://commons.wikimedia.org/wiki/Special:MediaSearch?type=image&search='+encodeURIComponent(query)+'" target="_blank" rel="noopener">تصفح عينات '+name+'</a>';
+ }
 }
 function renderMaterials(){
  const root=$('materialGroups'),chosen=Object.keys(selected).filter(k=>selected[k]).length;root.innerHTML='';
@@ -96,16 +106,16 @@ function renderMaterials(){
  groups.forEach(([g])=>{const b=document.createElement('button');b.className='category-tab';b.textContent=g;b.dataset.group=g;tabs.append(b)});
  const disclaimer=document.createElement('div');disclaimer.className='material-disclaimer';disclaimer.textContent='الصور تُجلب من Wikimedia Commons. زر «حفظ الصورة» يثبت اختيارك على هذا المتصفح فقط؛ لا يغيّر الصور لدى بقية العملاء. افحص صفحة المصدر والترخيص قبل أي استخدام تجاري.';root.append(disclaimer);
  const list=document.createElement('div');root.append(list);let activeGroup='all',term='',photoObserver=null;
- function paint(){list.innerHTML='';if(photoObserver)photoObserver.disconnect();photoObserver='IntersectionObserver' in window?new IntersectionObserver(entries=>entries.forEach(entry=>{if(entry.isIntersecting){const el=entry.target;photoObserver.unobserve(el);loadMaterialPhoto(el.querySelector('img'),el.querySelector('.photo-credit'),el.dataset.name,el.dataset.group)}}),{rootMargin:'250px'}):null;let visible=0;
+ function paint(){list.innerHTML='';if(photoObserver)photoObserver.disconnect();photoObserver='IntersectionObserver' in window?new IntersectionObserver(entries=>entries.forEach(entry=>{if(entry.isIntersecting){const el=entry.target;photoObserver.unobserve(el);loadMaterialPhoto(el.querySelector('img'),el.querySelector('.photo-credit'),el.dataset.name,el.dataset.group,el.dataset.key)}}),{rootMargin:'250px'}):null;let visible=0;
  groups.forEach(([group,items])=>{if(activeGroup!=='all'&&activeGroup!==group)return;const matches=items.filter(([name,desc])=>(name+' '+desc+' '+group).toLowerCase().includes(term.toLowerCase()));if(!matches.length)return;visible+=matches.length;
  const h=document.createElement('h3');h.textContent=group;h.style.cssText='color:#172a3a;margin:22px 0 11px;font-size:17px';list.append(h);const grid=document.createElement('div');grid.className='choices';
- matches.forEach(([name,desc,img])=>{const key=group+'|'+name,card=document.createElement('label');card.className='choice'+(selected[key]?' selected':'');card.dataset.name=name;card.dataset.group=group;const image=document.createElement('img');image.loading='lazy';image.src=img;image.alt=name;const title=document.createElement('strong');title.textContent=name;const detail=document.createElement('small');detail.textContent=desc;const credit=document.createElement('span');credit.className='photo-credit';credit.textContent='صورة استرشادية — جاري تجهيز المصدر';const pick=document.createElement('div');pick.style.cssText='margin-top:8px;font-size:12px';const input=document.createElement('input');input.type='checkbox';input.checked=!!selected[key];const label=document.createElement('span');label.textContent=' تحديد الخامة';pick.append(input,label);
+ matches.forEach(([name,desc,img])=>{const key=group+'|'+name,card=document.createElement('label');card.className='choice'+(selected[key]?' selected':'');card.dataset.name=name;card.dataset.group=group;card.dataset.key=key;const image=document.createElement('img');image.loading='lazy';image.src=img;image.alt=name;const title=document.createElement('strong');title.textContent=name;const detail=document.createElement('small');detail.textContent=desc;const credit=document.createElement('span');credit.className='photo-credit';credit.textContent='صورة استرشادية — جاري تجهيز المصدر';const pick=document.createElement('div');pick.style.cssText='margin-top:8px;font-size:12px';const input=document.createElement('input');input.type='checkbox';input.checked=!!selected[key];const label=document.createElement('span');label.textContent=' تحديد الخامة';pick.append(input,label);
  const photoActions=document.createElement('div');photoActions.className='photo-actions';
  const savePhoto=document.createElement('button');savePhoto.type='button';savePhoto.className='save-photo';savePhoto.textContent=getApprovedPhotos()[key]?'✓ صورة محفوظة':'حفظ الصورة';
  const refreshPhoto=document.createElement('button');refreshPhoto.type='button';refreshPhoto.textContent='↻ صورة أخرى';
- savePhoto.onclick=e=>{e.preventDefault();e.stopPropagation();if(!image.src||image.src===imgFallback())return;saveApprovedPhoto(key,{src:image.src,sourceURL:image.dataset.sourceURL||'',credit:credit.innerHTML});savePhoto.textContent='✓ صورة محفوظة';};
- refreshPhoto.onclick=e=>{e.preventDefault();e.stopPropagation();savePhoto.textContent='حفظ الصورة';delete getApprovedPhotos()[key];const all=getApprovedPhotos();delete all[key];localStorage.setItem(APPROVED_PHOTOS_KEY,JSON.stringify(all));loadMaterialPhoto(image,credit,name,group,true)};
- photoActions.append(savePhoto,refreshPhoto);card.append(image,title,detail,credit,pick,photoActions);input.onchange=e=>{selected[key]=e.target.checked;card.classList.toggle('selected',e.target.checked);$('materialCount').textContent=Object.keys(selected).filter(k=>selected[k]).length+' خامة مختارة'};grid.append(card);if(photoObserver)photoObserver.observe(card);else loadMaterialPhoto(image,credit,name,group)});list.append(grid)});
+ savePhoto.onclick=e=>{e.preventDefault();e.stopPropagation();if(!image.dataset.sourceURL){credit.textContent='انتظر تحميل صورة من المصدر أولاً';return}saveApprovedPhoto(key,{src:image.src,sourceURL:image.dataset.sourceURL,credit:credit.innerHTML});savePhoto.textContent='✓ صورة محفوظة';};
+ refreshPhoto.onclick=e=>{e.preventDefault();e.stopPropagation();const all=getApprovedPhotos();delete all[key];localStorage.setItem(APPROVED_PHOTOS_KEY,JSON.stringify(all));savePhoto.textContent='حفظ الصورة';materialPhotoCache.delete(materialSearchTerm(name,group));loadMaterialPhoto(image,credit,name,group,key,true)};
+ photoActions.append(savePhoto,refreshPhoto);card.append(image,title,detail,credit,pick,photoActions);input.onchange=e=>{selected[key]=e.target.checked;card.classList.toggle('selected',e.target.checked);$('materialCount').textContent=Object.keys(selected).filter(k=>selected[k]).length+' خامة مختارة'};grid.append(card);if(photoObserver)photoObserver.observe(card);else loadMaterialPhoto(image,credit,name,group,key)});list.append(grid)});
  if(!visible){const empty=document.createElement('div');empty.className='empty-materials';empty.textContent='مش لاقيين خامة بالاسم ده. جرّب كلمة بحث تانية.';list.append(empty)}}
  tabs.querySelectorAll('button').forEach(b=>b.onclick=()=>{activeGroup=b.dataset.group;tabs.querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));paint()});
  $('materialSearch').oninput=e=>{term=e.target.value.trim();paint()};
